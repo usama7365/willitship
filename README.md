@@ -36,7 +36,7 @@ It needs Node.js 20 or newer and has no dependencies.
 | Refused | Debuggable or `testOnly` build, `com.example` package name, invalid `versionCode` |
 | Refused | An app bundle with 32-bit native code only |
 | Refused | A component with an intent filter but no `android:exported` |
-| Refused from February 1, 2027 | Native files that cannot run on 16 KB pages |
+| Refused from February 1, 2027 | Native files that cannot run on 16 KB pages, or that are not aligned to 16 KB inside the APK |
 | Warning | A foreground service type without its permission |
 | Play will ask | SMS, call log, all files, all apps, photos, background location, exact alarms, installing apps, health, accessibility, VPN, foreground services |
 
@@ -66,6 +66,14 @@ The rules were read from Google's and Apple's pages in December 2026.
 | `--json` | machine-readable output |
 
 Exit codes: `0` nothing blocks the upload, `1` it would be refused, `2` could not check.
+
+### Fixing 16 KB pages
+
+- **A file from a dependency:** update the package. `npx so16k <file> --blame node_modules` names it.
+- **Your own native code:** build with NDK r28 or newer, or pass `-Wl,-z,max-page-size=16384` to the
+  linker.
+- **Not aligned inside the APK:** build with Android Gradle Plugin 8.5.1 or newer. To check an APK with
+  Google's own tool, run `zipalign -c -P 16 -v 4 app-release.apk`.
 
 ### In CI
 

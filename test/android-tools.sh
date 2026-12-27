@@ -49,3 +49,23 @@ mkdir -p base/manifest && unzip -q proto.apk AndroidManifest.xml -d base/manifes
 zip -qr app.aab base
 jarsigner -keystore key.jks -storepass secret app.aab a > /dev/null
 expect app.aab "$bad"
+
+# 16 KB pages: the same verdict as zipalign on a library built with the NDK. Its segments can be
+# aligned while its place in the APK is not.
+clang=$(ls "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android24-clang)
+echo 'int demo(void) { return 1; }' > demo.c
+mkdir -p lib/arm64-v8a
+pages() {
+  "$clang" -shared "-Wl,-z,max-page-size=$1" -o lib/arm64-v8a/libdemo.so demo.c
+  cp plain.apk native.apk && zip -q0 native.apk lib/arm64-v8a/libdemo.so
+  "$tools/zipalign" -f -P "$2" 4 native.apk native-aligned.apk
+  aligned=yes
+  "$tools/zipalign" -c -P 16 -v 4 native-aligned.apk > zipalign.txt || aligned=no
+  node "$cli" native-aligned.apk --on 2027-02-01 --json > result.json || true
+  found=$(node -p 'JSON.parse(require("fs").readFileSync("result.json"))[0].findings.map((f) => f.id).filter((id) => id.startsWith("16kb")).join(" ")')
+  echo "linked for $1, zipped for $2 KB: zipalign says $aligned, willitship says '$found'"
+  test "$aligned/$found" = "$3"
+}
+pages 16384 16 "yes/"
+pages 16384 4 "no/16kb-zip"
+pages 4096 16 "yes/16kb-pages"
