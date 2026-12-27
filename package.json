@@ -1,0 +1,43 @@
+{
+  "name": "willitship",
+  "version": "0.1.0",
+  "description": "Will Google Play or the App Store refuse your app? Checks a built .aab, .apk or .ipa before you upload it. No Mac, Android SDK or account needed.",
+  "keywords": [
+    "app-store",
+    "google-play",
+    "react-native",
+    "flutter",
+    "expo",
+    "ios",
+    "android",
+    "ipa",
+    "aab",
+    "apk",
+    "app-review",
+    "privacy-manifest",
+    "cli"
+  ],
+  "homepage": "https://github.com/usama7365/willitship#readme",
+  "bugs": "https://github.com/usama7365/willitship/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/usama7365/willitship.git"
+  },
+  "license": "MIT",
+  "author": "Usama Aamir",
+  "type": "module",
+  "bin": {
+    "willitship": "bin/willitship.js"
+  },
+  "exports": "./lib/willitship.js",
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "scripts": {
+    "test": "node --test test/willitship.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
