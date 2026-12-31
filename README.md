@@ -83,6 +83,25 @@ Add a step between the build and the upload:
 - run: npx -y willitship android/app/build/outputs/bundle/release/app-release.aab
 ```
 
+In Fastlane, a refused build stops the lane before the upload:
+
+```ruby
+lane :android_release do
+  gradle(task: "bundle", build_type: "Release", project_dir: "android")
+  sh("npx", "-y", "willitship", lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH])
+  upload_to_play_store
+end
+```
+
+For iOS, put the same line after `build_app`, with `SharedValues::IPA_OUTPUT_PATH`.
+
+With EAS, build on your own computer or CI runner (macOS or Linux), and submit the file that was checked:
+
+```sh
+eas build --platform android --local --output app.aab
+npx -y willitship app.aab && eas submit --platform android --path app.aab
+```
+
 ## Limits
 
 - **It cannot promise approval.** Reviewers also judge content, design, payments, login and your store
