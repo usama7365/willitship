@@ -1,6 +1,6 @@
 {
   "name": "willitship",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Will Google Play or the App Store refuse your app? Checks a built .aab, .apk or .ipa before you upload it. No Mac, Android SDK or account needed.",
   "keywords": [
     "app-store",
