@@ -11,6 +11,8 @@ cat > AndroidManifest.xml <<'XML'
     android:versionCode="7" android:versionName="1.2.0">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.READ_SMS" />
+  <uses-permission-sdk-23 android:name="android.permission.NFC" />
+  <uses-permission android:name="com.acme.demo.PRIVATE" android:maxSdkVersion="30" />
   <application android:debuggable="true" android:label="Demo">
     <activity android:name=".Main">
       <intent-filter><action android:name="android.intent.action.MAIN" /></intent-filter>
@@ -43,6 +45,14 @@ expect app.apk "$bad warn:app-bundle"
 keytool -genkeypair -keystore debug.jks -storepass secret -alias a -keyalg RSA -dname "CN=Android Debug,O=Android,C=US" -validity 9999
 "$tools/apksigner" sign --ks debug.jks --ks-pass pass:secret app.apk
 expect app.apk "$bad refused:signing warn:app-bundle"
+
+# The permissions are the ones that aapt2 reads from the same file.
+"$tools/aapt2" dump permissions app.apk | tee dump.txt
+grep -o "^uses-permission.*name='[^']*'" dump.txt | sed "s/.*name='//; s/'$//" | sort -u > expected.txt
+node "$cli" app.apk --json > result.json || true
+node -p 'JSON.parse(require("fs").readFileSync("result.json"))[0].app.permissions.join("\n")' | LC_ALL=C sort > found.txt
+test "$(wc -l < expected.txt)" = 3
+diff <(LC_ALL=C sort expected.txt) found.txt
 
 "$tools/aapt2" link --proto-format --manifest AndroidManifest.xml -I "$platform/android.jar" -o proto.apk
 mkdir -p base/manifest && unzip -q proto.apk AndroidManifest.xml -d base/manifest

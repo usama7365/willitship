@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { checkFile } from '../lib/willitship.js';
+import { check, checkFile } from '../lib/willitship.js';
 
 const HELP = `Usage: willitship <file...> [options]
 
@@ -9,6 +9,8 @@ Read a built app and say why Google Play or the App Store would refuse it.
 
   file          .aab, .apk or .ipa
   --on DATE     use the rules in force on that day, such as 2027-02-01
+  --permissions list every permission in the file
+  --compare OLD warn about permissions that this older build did not have
   --strict      fail on warnings and coming rules too
   --json        print machine-readable output
   --version     print the version
@@ -30,6 +32,8 @@ function main() {
     allowPositionals: true,
     options: {
       on: { type: 'string' },
+      permissions: { type: 'boolean' },
+      compare: { type: 'string' },
       strict: { type: 'boolean' },
       json: { type: 'boolean' },
       version: { type: 'boolean' },
@@ -53,17 +57,29 @@ function main() {
   const paint = (text, name) => (color ? `\x1b[${COLORS[name]}m${text}\x1b[0m` : text);
   const results = [];
   let code = 0;
-  for (const file of files) {
-    let result;
+  const attempt = (file, work) => {
     try {
-      result = checkFile(file, options.on);
+      return work();
     } catch (error) {
       const reason = error.code === 'ENOENT' ? 'no such file'
         : error instanceof RangeError || error instanceof TypeError ? 'the file is damaged' : error.message;
       console.error(`willitship: cannot check ${file}: ${reason}`);
       code = 2;
-      continue;
+      return null;
     }
+  };
+  let older;
+  if (options.compare !== undefined) {
+    older = attempt(options.compare, () => {
+      const data = readFileSync(options.compare);
+      check(data);
+      return data;
+    });
+    if (!older) return code;
+  }
+  for (const file of files) {
+    const result = attempt(file, () => checkFile(file, options.on, older));
+    if (!result) continue;
     results.push({ file, ...result });
     const blocking = options.strict ? ['refused', 'soon', 'warn'] : ['refused'];
     const count = result.findings.filter(({ level }) => blocking.includes(level)).length;
@@ -81,6 +97,7 @@ function main() {
         console.log(`      Fix: ${fix}\n      ${url}`);
       }
     }
+    if (options.permissions) console.log(['\nPERMISSIONS', ...app.permissions.length ? app.permissions : ['none']].join('\n  '));
     const refused = findings.filter(({ level }) => level === 'refused').length;
     console.log(refused ? `\n${paint(`Will not ship: ${refused} problem${refused === 1 ? '' : 's'} to fix.`, 'refused')}\n`
       : `\n${paint('Nothing found that blocks the upload.', 'ship')} Reviewers still look at content and behaviour.\n`);

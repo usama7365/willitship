@@ -62,10 +62,30 @@ The rules were read from Google's and Apple's pages in December 2026.
 | Option | Meaning |
 | --- | --- |
 | `--on DATE` | use the rules in force on that day: `--on 2027-02-01` |
+| `--permissions` | list every permission in the file |
+| `--compare OLD` | warn about permissions that an older build did not have |
 | `--strict` | fail on warnings and coming rules too |
 | `--json` | machine-readable output |
 
 Exit codes: `0` nothing blocks the upload, `1` it would be refused, `2` could not check.
+
+### Permissions you did not add
+
+A plugin or SDK can add permissions that are in none of your own files. Keep the file of your last
+release and compare:
+
+```sh
+npx willitship app-release.aab --compare last-release.aab
+```
+
+```
+WARNINGS
+  * New permission android.permission.READ_MEDIA_IMAGES
+      com.acme.app 1.1.0 (11) did not have it.
+```
+
+With `--strict`, a new permission makes the command fail, so CI can stop it. For an .ipa, the
+permission texts in `Info.plist`, such as `NSCameraUsageDescription`, are compared.
 
 ### Fixing 16 KB pages
 

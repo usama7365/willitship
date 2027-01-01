@@ -33,7 +33,8 @@ test('a good bundle and a good APK are not refused', () => {
   const lib = { 'base/lib/arm64-v8a/libapp.so': elf(16384), 'base/lib/armeabi-v7a/libapp.so': elf(4096, { is64: false }) };
   const result = aab({}, lib);
   assert.deepEqual(result.findings, []);
-  assert.deepEqual(result.app, { id: 'com.acme.app', version: '1.2.0', build: '7', store: 'Google Play', detail: 'targets API 36' });
+  assert.deepEqual(result.app, { id: 'com.acme.app', version: '1.2.0', build: '7', store: 'Google Play', detail: 'targets API 36',
+    permissions: [] });
   assert.deepEqual(apk().findings.map((f) => [f.id, f.level]), [['app-bundle', 'warn']]);
 });
 
@@ -107,6 +108,26 @@ test('sensitive permissions, only from the target SDK where the rule starts', ()
   assert.deepEqual(aab({ target: 37, permissions: ['READ_CONTACTS'] }).findings.map((f) => f.title), ['READ_CONTACTS']);
 });
 
+test('the permissions of an app: sorted, once each, and from feature modules too', () => {
+  const permissions = ['VIBRATE', 'CAMERA', 'VIBRATE', 'com.acme.app.PRIVATE'];
+  const all = [NAME('CAMERA'), NAME('VIBRATE'), 'com.acme.app.PRIVATE'];
+  assert.deepEqual(apk({ permissions }).app.permissions, all);
+  const maps = { 'maps/manifest/AndroidManifest.xml': protoXml(manifest({ permissions: ['ACCESS_FINE_LOCATION'] })) };
+  assert.deepEqual(aab({ permissions }, maps).app.permissions, [NAME('ACCESS_FINE_LOCATION'), ...all]);
+});
+
+test('a permission that the previous build did not have is a warning', () => {
+  const build = (options) => zip({ 'base/manifest/AndroidManifest.xml': protoXml(manifest(options)), ...signed });
+  const old = build({ permissions: ['CAMERA', 'VIBRATE'] });
+  const { findings } = check(build({ permissions: ['VIBRATE', 'RECORD_AUDIO', 'NFC'] }), TODAY, old);
+  assert.deepEqual(findings.map((f) => [f.id, f.level, f.title]), [
+    ['new-permission', 'warn', `New permission ${NAME('NFC')}`],
+    ['new-permission', 'warn', `New permission ${NAME('RECORD_AUDIO')}`]]);
+  assert.match(findings[0].detail, /1\.2\.0 \(7\)/);
+  assert.deepEqual(check(old, TODAY, old).findings, []);
+  assert.throws(() => check(old, TODAY, ipaFile()), /App Store/);
+});
+
 test('components with an intent filter need android:exported', () => {
   const filter = ['intent-filter', {}];
   assert.deepEqual(ids(aab({ parts: [['activity', { name: '.Main' }, filter]] }), 'refused'), ['exported']);
@@ -138,16 +159,25 @@ const INFO = { CFBundleIdentifier: 'com.acme.app', CFBundleExecutable: 'Acme', C
 const without = (...keys) => Object.fromEntries(Object.entries(INFO).filter(([key]) => !keys.includes(key)));
 const reasons = (types) => plist({ NSPrivacyAccessedAPITypes: Object.entries(types).map(([type, codes]) => (
   { NSPrivacyAccessedAPIType: `NSPrivacyAccessedAPICategory${type}`, NSPrivacyAccessedAPITypeReasons: codes })) });
-function ipa(info = {}, executable = {}, files = {}, base = INFO) {
+function ipaFile(info = {}, executable = {}, files = {}, base = INFO) {
   const all = { 'Info.plist': plist({ ...base, ...info }), ...files };
   all.Acme = Buffer.isBuffer(executable) ? executable : macho(executable);
-  return check(zip(Object.fromEntries(Object.entries(all).map(([name, data]) => [`Payload/Acme.app/${name}`, data]))), TODAY);
+  return zip(Object.fromEntries(Object.entries(all).map(([name, data]) => [`Payload/Acme.app/${name}`, data])));
 }
+const ipa = (...args) => check(ipaFile(...args), TODAY);
 
 test('a good iPhone app has no findings', () => {
   const result = ipa();
   assert.deepEqual(result.findings, []);
-  assert.deepEqual(result.app, { id: 'com.acme.app', version: '1.2.0', build: '42', store: 'App Store', detail: 'iOS 26 SDK' });
+  assert.deepEqual(result.app, { id: 'com.acme.app', version: '1.2.0', build: '42', store: 'App Store', detail: 'iOS 26 SDK',
+    permissions: [] });
+});
+
+test('the permission texts of an iPhone app count as its permissions', () => {
+  const info = { NSCameraUsageDescription: 'Scan codes', NFCReaderUsageDescription: 'Read tags' };
+  const result = check(ipaFile(info), TODAY, ipaFile({ NSCameraUsageDescription: 'Old text' }));
+  assert.deepEqual(result.app.permissions, ['NFCReaderUsageDescription', 'NSCameraUsageDescription']);
+  assert.deepEqual(result.findings.map((f) => f.title), ['New permission NFCReaderUsageDescription']);
 });
 
 test('iOS SDK, minimum version, simulator and scenes', () => {
@@ -264,6 +294,19 @@ test('command line: exit codes, JSON, dates and bad files', () => {
       assert.equal(result.status, 2);
       assert.match(result.stderr, /^willitship: cannot check /);
       assert.doesNotMatch(result.stderr, /\n +at /);
+    }
+    writeFileSync(join(folder, 'new.aab'), app({ permissions: ['NFC'] }));
+    assert.match(run('new.aab', '--permissions').stdout, /PERMISSIONS\n  android\.permission\.NFC\n/);
+    assert.match(run('good.aab', '--permissions').stdout, /PERMISSIONS\n  none\n/);
+    assert.doesNotMatch(run('new.aab').stdout, /NFC/);
+    assert.match(run('new.aab', '--compare', 'good.aab').stdout, /WARNINGS\n  \* New permission android\.permission\.NFC/);
+    assert.equal(run('new.aab', '--compare', 'good.aab').status, 0);
+    assert.equal(run('new.aab', '--compare', 'good.aab', '--strict').status, 1);
+    assert.equal(run('good.aab', '--compare', 'new.aab', '--strict').status, 0);
+    for (const old of ['absent.aab', 'text.aab']) {
+      const result = run('new.aab', '--compare', old);
+      assert.equal(result.status, 2);
+      assert.ok(result.stderr.startsWith(`willitship: cannot check ${old}: `), result.stderr);
     }
     assert.equal(run('--nope').status, 2);
     assert.equal(run().status, 2);
